@@ -86,6 +86,16 @@ function nodeBuildConfig(config: UserConfig): UserConfig {
 const bundledPluginBuildEntries = listBundledPluginBuildEntries();
 const bundledPluginRuntimeDependencies = listBundledPluginRuntimeDependencies();
 
+// These deps are imported by bundled plugin code that tsdown extracts into shared
+// dist/ chunks (not into dist/extensions/<plugin>/). The staged plugin node_modules
+// path (dist/extensions/<plugin>/node_modules) is not in Node.js's require resolution
+// chain when the requiring file lives in dist/, so they cannot be found at runtime
+// as external requires and must instead be bundled inline.
+//
+// Example: @buape/carbon is imported by extensions/discord/src/ui.ts which tsdown
+// extracts into a shared dist/ui-*.js chunk — see #62994.
+const BUNDLE_INLINE_FROM_DIST = new Set(["@buape/carbon"]);
+
 function buildBundledHookEntries(): Record<string, string> {
   const hooksRoot = path.join(process.cwd(), "src", "hooks", "bundled");
   const entries: Record<string, string> = {};
@@ -174,7 +184,10 @@ export default defineConfig([
         "@lancedb/lancedb",
         "@matrix-org/matrix-sdk-crypto-nodejs",
         "matrix-js-sdk",
-        ...bundledPluginRuntimeDependencies,
+        // Exclude deps that must be bundled inline because they appear in shared
+        // dist/ chunks where the plugin's staged node_modules is not reachable.
+        // See BUNDLE_INLINE_FROM_DIST above.
+        ...bundledPluginRuntimeDependencies.filter((dep) => !BUNDLE_INLINE_FROM_DIST.has(dep)),
       ],
     },
   }),
